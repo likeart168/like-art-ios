@@ -9,9 +9,9 @@ func worldEntryNativeChecks20() async {
     session.open(world)
     checks["worldLinkTargetsWorld"] = session.destinationTab == session.tabIndex(for:"world")
     session.selectedTab = session.tabIndex(for:"shop")
-    checks["switchShopDoesNotRetargetWorldLink"] = session.destinationTab != session.selectedTab && session.destination == world
+    checks["switchShopDoesNotRetargetWorldLink"] = session.destinationTab != session.selectedTab && session.destination?.url == world
     session.open(URL(string:"https://untrusted.example/v6/")!)
-    checks["untrustedLinkRejected"] = session.destination == world
+    checks["untrustedLinkRejected"] = session.destination?.url == world
     session.open(URL(string:"https://like-art.com/clips?app=1")!)
     checks["clipsTargetsShop"] = session.destinationTab == session.tabIndex(for:"shop")
     let canonical = URL(string: "https://like-art.com/?app=1")!
@@ -19,7 +19,8 @@ func worldEntryNativeChecks20() async {
     let dashboard = URL(string: "https://like-art.com/admin/platform/dashboard")!
     let adminPage = URL(string: "https://like-art.com/admin/platform/users?page=2#current")!
     let originalTab = WebContent.Coordinator(state: WebState(), session: session, tabKey: "shop")
-    originalTab.handle(adminLogin)
+    let firstLogin = TabNavigationRequest(url: adminLogin)
+    originalTab.handle(firstLogin)
     checks["queuedDeepLinkNotConsumedBeforeLoad"] = session.tabNavigation.destination(for: "shop") == nil
     originalTab.markDestinationHandled()
     originalTab.record(adminLogin)
@@ -28,7 +29,21 @@ func worldEntryNativeChecks20() async {
     let rebuiltTab = WebContent.Coordinator(state: WebState(), session: session, tabKey: "shop")
     let restored = session.tabNavigation.restore(for: "shop", canonicalURL: canonical)
     checks["tabRebuildRestoresLastVisitedNotCanonical"] = rebuiltTab.initialNavigation.finish(defaultURL: restored) == dashboard && restored != canonical
-    checks["rebuildDoesNotReplayOldLoginLink"] = rebuiltTab.destination == adminLogin
+    checks["rebuildDoesNotReplayOldLoginLink"] = rebuiltTab.destination == firstLogin
+    for path in ["/admin/login?app=1", "/account?app=1"] {
+        let entry = URL(string: "https://like-art.com" + path)!
+        session.open(entry)
+        let first = session.destination!
+        rebuiltTab.handle(first)
+        rebuiltTab.markDestinationHandled()
+        rebuiltTab.record(dashboard)
+        session.open(entry)
+        let second = session.destination!
+        checks["repeatTapIsANewRequest" + entry.path] = first != second && second.url == first.url && rebuiltTab.destination != second
+        rebuiltTab.handle(second)
+        rebuiltTab.markDestinationHandled()
+        checks["sameTapIsConsumedOnce" + entry.path] = session.tabNavigation.destination(for: "shop") == second
+    }
     rebuiltTab.record(adminPage)
     originalTab.record(adminLogin)
     checks["disposedObservationCannotOverwriteRoute"] = session.tabNavigation.restore(for: "shop", canonicalURL: canonical) == adminPage

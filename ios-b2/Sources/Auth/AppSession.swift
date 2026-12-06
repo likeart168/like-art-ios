@@ -22,7 +22,7 @@ final class AppSession: ObservableObject {
     @Published var token: String = UserDefaults.standard.bool(forKey: "biometric") ? "" : KeychainStore.read() ?? ""
     @Published var locked = UserDefaults.standard.bool(forKey: "biometric")
     @Published var selectedTab = 0
-    @Published var destination: URL?
+    @Published private(set) var destination: TabNavigationRequest?
     private(set) var destinationKey: String?
     var destinationTab: Int? { destinationKey.map { tabIndex(for: $0) } }
     @Published var revision = UUID()
@@ -56,7 +56,7 @@ final class AppSession: ObservableObject {
         let targetKey = url.path.hasPrefix("/v6") ? "world" : "shop"
         let targetTab = tabIndex(for: targetKey)
         destinationKey = targetKey
-        destination = url
+        destination = TabNavigationRequest(url: url)
         selectedTab = targetTab
     }
     func accept(_ value: String) async {

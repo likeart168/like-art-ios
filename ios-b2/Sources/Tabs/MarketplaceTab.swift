@@ -346,7 +346,7 @@ struct WebContent: UIViewRepresentable {
                 var target = session.tabNavigation.restore(for: tabKey, canonicalURL: url)
                 if session.selectedTab == tab && session.destinationTab == tab,
                    let destination = session.destination, destination != context.coordinator.destination {
-                    target = destination
+                    target = destination.url
                     context.coordinator.handle(destination)
                 }
                 guard let preparedTarget = context.coordinator.initialNavigation.finish(defaultURL: target) else { return }
@@ -414,7 +414,7 @@ struct WebContent: UIViewRepresentable {
         context.coordinator.syncSessionScript(session.token, controller: view.configuration.userContentController)
         if let destination = session.destination, session.destinationTab == tab, session.selectedTab == tab, destination != context.coordinator.destination {
             context.coordinator.handle(destination)
-            if let target = context.coordinator.initialNavigation.request(destination) {
+            if let target = context.coordinator.initialNavigation.request(destination.url) {
                 context.coordinator.markDestinationHandled()
                 state.retryURL = nil
                 view.load(WebNavigationPolicy.request(target))
@@ -456,7 +456,7 @@ struct WebContent: UIViewRepresentable {
         private var scriptToken: String?
         var reload = UUID()
         var urlObservation: NSKeyValueObservation?
-        var destination: URL?
+        var destination: TabNavigationRequest?
         let initialNavigation = InitialWebNavigation()
         // Keep the token strongly until WebKit reports completion. WKNavigation is
         // not guaranteed to stay alive between didStart and didFinish; a weak token
@@ -501,8 +501,8 @@ struct WebContent: UIViewRepresentable {
             state.cancelRetry()
             state.showFailure(tr("页面加载较慢，可继续等待或点击重试。", "The page is taking longer. Keep waiting or try again.", "Страница загружается долго. Подождите или повторите попытку."))
         }
-        func handle(_ url: URL) {
-            destination = url
+        func handle(_ request: TabNavigationRequest) {
+            destination = request
         }
         func markDestinationHandled() {
             if let destination { session.tabNavigation.handled(destination, for: tabKey) }

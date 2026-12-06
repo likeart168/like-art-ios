@@ -37,11 +37,14 @@ print('PASS stable tab keys, in-memory route restore, stale callback guard and c
 assert market.count('context.coordinator.syncSessionScript(session.token, controller:') == 2
 assert 'controller.userScripts.map { $0 === previous ? replacement : $0 }' in market
 assert 'scripts.forEach { controller.addUserScript($0) }' in market
-assert 'initialNavigation.request(destination)' in market
+assert 'initialNavigation.request(destination.url)' in market
 assert 'initialNavigation.finish(defaultURL: target)' in market
 assert 'initialNavigation.cancel()' in market
 assert '.onChange(of: scenePhase)' in app and 'AppTabsStore.shared.load()' in app
 print('PASS token script replacement preserves other scripts, pack gate and config reload remain wired')
+
+assert 'checks["repeatTapIsANewRequest" + entry.path]' in checks
+assert 'checks["sameTapIsConsumedOnce" + entry.path]' in checks
 
 required = [
     'tabRebuildRestoresLastVisitedNotCanonical', 'rebuildDoesNotReplayOldLoginLink',

@@ -105,7 +105,7 @@ assert 'event.origin !== location.origin' in market
 assert 'ShareLink' in market and 'native.profile' in market
 print('PASS IMMERSIVE19 full viewport, floating native bars, upload exclusion and same-origin safe-area bridge')
 assert 'initialNavigation.finish(defaultURL: target)' in market
-assert 'initialNavigation.request(destination)' in market
+assert 'initialNavigation.request(destination.url)' in market
 assert 'initialNavigation.cancel()' in market
 print('PASS requested deep links wait for transport setup, latest destination wins, late completion cannot reload')
 
