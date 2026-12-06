@@ -1,0 +1,36 @@
+Archive:  build-b2/export/LikeArt.ipa
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+        0  12-06-2026 21:48   Payload/
+        0  12-06-2026 21:48   Payload/LikeArt.app/
+        0  12-06-2026 21:48   Payload/LikeArt.app/_CodeSignature/
+     6332  12-06-2026 21:48   Payload/LikeArt.app/_CodeSignature/CodeResources
+        0  12-06-2026 21:47   Payload/LikeArt.app/zh-Hans.lproj/
+      255  12-06-2026 21:47   Payload/LikeArt.app/zh-Hans.lproj/InfoPlist.strings
+        0  12-06-2026 21:47   Payload/LikeArt.app/en.lproj/
+      312  12-06-2026 21:47   Payload/LikeArt.app/en.lproj/InfoPlist.strings
+    17759  12-06-2026 21:47   Payload/LikeArt.app/AppIcon60x60@2x.png
+   655600  12-06-2026 21:48   Payload/LikeArt.app/LikeArt
+      216  12-06-2026 21:47   Payload/LikeArt.app/v6-room-pack.json
+        0  12-06-2026 21:47   Payload/LikeArt.app/Base.lproj/
+        0  12-06-2026 21:47   Payload/LikeArt.app/Base.lproj/LaunchScreen.storyboardc/
+     2745  12-06-2026 21:47   Payload/LikeArt.app/Base.lproj/LaunchScreen.storyboardc/launch-controller-view-launch-view.nib
+      932  12-06-2026 21:47   Payload/LikeArt.app/Base.lproj/LaunchScreen.storyboardc/UIViewController-launch-controller.nib
+      279  12-06-2026 21:47   Payload/LikeArt.app/Base.lproj/LaunchScreen.storyboardc/Info.plist
+  1769464  12-06-2026 21:47   Payload/LikeArt.app/Assets.car
+    27215  12-06-2026 21:47   Payload/LikeArt.app/AppIcon76x76@2x~ipad.png
+     4231  12-06-2026 21:47   Payload/LikeArt.app/PrivacyInfo.xcprivacy
+        0  12-06-2026 21:47   Payload/LikeArt.app/ru.lproj/
+      424  12-06-2026 21:47   Payload/LikeArt.app/ru.lproj/InfoPlist.strings
+207574698  12-06-2026 21:47   Payload/LikeArt.app/v6-base-assets.pak
+ 32284032  12-06-2026 21:47   Payload/LikeArt.app/v6-room-assets.pak
+     8539  12-06-2026 21:47   Payload/LikeArt.app/world-pack-transport.js
+    12064  12-06-2026 21:48   Payload/LikeArt.app/embedded.mobileprovision
+    19246  12-06-2026 21:47   Payload/LikeArt.app/v6-pack-queries.json
+     2523  12-06-2026 21:48   Payload/LikeArt.app/Info.plist
+        8  12-06-2026 21:47   Payload/LikeArt.app/PkgInfo
+      217  12-06-2026 21:47   Payload/LikeArt.app/v6-pack.json
+        0  12-06-2026 21:48   Symbols/
+  1768724  12-06-2026 21:48   Symbols/C39CB512-AA5A-32AF-B317-41901A6DADDB.symbols
+---------                     -------
+244155815                     31 files
