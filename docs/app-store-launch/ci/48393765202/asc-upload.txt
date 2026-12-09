@@ -1,0 +1,7 @@
+Running altool at path '/Applications/Xcode_26.6.app/Contents/SharedFrameworks/ContentDelivery.framework/Resources/altool'...
+
+2026-12-09 20:10:00.649 ERROR: [altool.910C44300] Cannot determine the Apple ID from Bundle ID 'com.likeart.app' and platform 'IOS'. (19)
+2026-12-09 20:10:00.650 ERROR: [altool.100E22DF0] ExitFailure (31)
+iTMSTransporter is now part of Transporter.
+
+Please install Transporter from the Mac App Store (https://apps.apple.com/us/app/transporter/id1450874784?mt=12) and try again.
