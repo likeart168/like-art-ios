@@ -524,6 +524,7 @@ struct WebContent: UIViewRepresentable {
             } else { controller.addUserScript(replacement) }
             sessionScript = replacement
             scriptToken = token
+            if bridge.webView != nil { bridge.refresh() }
         }
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
             guard message.name == WorldPackRecovery.messageName,

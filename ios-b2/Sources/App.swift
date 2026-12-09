@@ -47,7 +47,9 @@ struct LikeArtApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if session.locked {
+                if session.ending {
+                    ProgressView().task { await session.finishInterruptedLogout() }
+                } else if session.locked {
                     VStack(spacing: 24) {
                         BrandMark(size: 96)
                         Image(systemName: "faceid").font(.largeTitle).foregroundStyle(AppTheme.tint)
@@ -82,7 +84,7 @@ struct LikeArtApp: App {
                     }
                     .onAppear { AppTabsStore.shared.load() }
                     .onChange(of: scenePhase) { phase in
-                        if phase == .active { AppTabsStore.shared.load() }
+                        if phase == .active { session.recoverProtectedSession(); AppTabsStore.shared.load() }
                     }
                 }
             }

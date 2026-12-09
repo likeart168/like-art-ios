@@ -1,31 +1,25 @@
 import WebKit
+import CryptoKit
 
 @MainActor
 final class JSBridge: NSObject, WKScriptMessageHandler {
     weak var webView: WKWebView?
+    private let revision = AppSession.shared.revision
+    private static let reconcile = Bundle.main.url(forResource: "session-bridge", withExtension: "js")
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "(function(){return null})"
+    static func tag(_ value: String) -> String {
+        value.isEmpty ? "" : Data(SHA256.hash(data: Data(value.utf8))).base64EncodedString()
+    }
     static func script(token: String) -> String {
-        let payload: [String: String] = ["token": token, "platform": "ios", "lang": Locale.preferredLanguages.first ?? "en"]
-        let json = String(data: try! JSONSerialization.data(withJSONObject: payload), encoding: .utf8)!
+        let values = [token, tag(token), "ios", Locale.preferredLanguages.first ?? "en"]
+        let args = String(decoding: try! JSONSerialization.data(withJSONObject: values), as: UTF8.self)
         return """
         (() => {
-          if (location.protocol !== 'https:' || !['like-art.com','www.like-art.com'].includes(location.hostname)) return;
-          window.LikeAppNative = \(json);
-          if (!localStorage.getItem('auth_token') && window.LikeAppNative.token) localStorage.setItem('auth_token', window.LikeAppNative.token);
-          const sync = () => {
-            const token = localStorage.getItem('auth_token') || '';
-            window.LikeAppNative.token = token;
-            window.webkit.messageHandlers.likeArtSession.postMessage(token);
-          };
-          const originalSet = Storage.prototype.setItem;
-          const originalRemove = Storage.prototype.removeItem;
-          const originalClear = Storage.prototype.clear;
-          Storage.prototype.setItem = function(k,v) { originalSet.call(this,k,v); if(this===localStorage && k==='auth_token') sync(); };
-          Storage.prototype.removeItem = function(k) { originalRemove.call(this,k); if(this===localStorage && k==='auth_token') sync(); };
-          Storage.prototype.clear = function() { originalClear.call(this); if(this===localStorage) sync(); };
-          window.addEventListener('storage', sync);
-          window.addEventListener('pageshow', sync);
-          sync();
-        })();
+          if (!['https://like-art.com','https://www.like-art.com'].includes(location.origin) || window !== top) return;
+          const event = (\(reconcile))(...\(args));
+          if (event && (event.kind==='removed' || event.kind==='token'))
+            window.webkit.messageHandlers.likeArtSession.postMessage(event);
+        })()
         """
     }
     static let auctionKillJS = #"""
@@ -105,13 +99,28 @@ final class JSBridge: NSObject, WKScriptMessageHandler {
 """#
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.frameInfo.isMainFrame,
+        let session = AppSession.shared
+        guard revision == session.revision, !session.ending, !session.locked,
+              message.frameInfo.isMainFrame, message.webView === webView,
               let url = message.frameInfo.request.url, AppSession.allowed(url),
-              let value = message.body as? String, value.count < 16000 else { return }
-        Task { await AppSession.shared.accept(value) }
+              let event = message.body as? [String:String] else { return }
+        Task {
+            guard revision == session.revision, !session.ending, !session.locked else { return }
+            switch event["kind"] {
+            case "removed":
+                if !session.token.isEmpty, event["tag"] == Self.tag(session.token) { await session.signOut() }
+            case "token":
+                if let value = event["value"], !value.isEmpty, value.utf8.count < 16000 { await session.accept(value) }
+            case "empty":
+                if !session.token.isEmpty { refresh() }
+            default: break
+            }
+        }
     }
     func refresh() {
-        guard let webView, let url = webView.url, AppSession.allowed(url) else { return }
-        webView.evaluateJavaScript("window.LikeAppNative && window.webkit.messageHandlers.likeArtSession.postMessage(localStorage.getItem('auth_token') || '')", completionHandler: nil)
+        let session = AppSession.shared
+        guard revision == session.revision, !session.ending, !session.locked,
+              let webView, let url = webView.url, AppSession.allowed(url) else { return }
+        webView.evaluateJavaScript(Self.script(token: session.token), completionHandler: nil)
     }
 }

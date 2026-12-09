@@ -32,7 +32,7 @@ final class AppSession: ObservableObject {
     private lazy var client = URLSession(configuration: .default, delegate: noRedirect, delegateQueue: nil)
 
     static func allowed(_ url: URL) -> Bool {
-        url.scheme == "https" && ["like-art.com", "www.like-art.com"].contains(url.host?.lowercased() ?? "")
+        url.scheme == "https" && ["like-art.com", "www.like-art.com"].contains(url.host?.lowercased() ?? "") && (url.port == nil || url.port == 443) && url.user == nil && url.password == nil
     }
     var account: String {
         let parts = token.split(separator: ".")
@@ -59,14 +59,21 @@ final class AppSession: ObservableObject {
         destination = TabNavigationRequest(url: url)
         selectedTab = targetTab
     }
+    @Published private(set) var ending = UserDefaults.standard.bool(forKey: "sessionPurgePending.v1")
+    private var purging = false
+    func finishInterruptedLogout() async {
+        if ending, !purging { await signOut() }
+    }
+    func recoverProtectedSession() {
+        guard !locked, !ending, token.isEmpty, let saved = KeychainStore.read(), !saved.isEmpty else { return }
+        token = saved
+    }
     func accept(_ value: String) async {
-        guard !locked else { return }
-        guard value != token else { return }
-        if value.isEmpty { await signOut(); return }
-        let previous = token
+        guard !locked, !ending, !value.isEmpty, value != token else { return }
+        let previous = token, generation = revision
         do {
             _ = try await request("/api/auth/me", overrideToken: value)
-            guard token == previous else { return }
+            guard !ending, !locked, generation == revision, token == previous else { return }
             // A new web login changes the credential; biometric protection must be enrolled again.
             KeychainStore.clearBiometrics()
             try KeychainStore.save(value)
@@ -77,11 +84,21 @@ final class AppSession: ObservableObject {
         } catch { self.error = error.localizedDescription }
     }
     func signOut() async {
-        let old = token
-        if !old.isEmpty { await PushSettings.shared.disableForLogout() }
-        guard token == old else { return }
+        guard !purging else { return }
+        purging = true
+        UserDefaults.standard.set(true, forKey: "sessionPurgePending.v1")
+        ending = true
+        defer {
+            UserDefaults.standard.removeObject(forKey: "sessionPurgePending.v1")
+            purging = false
+            ending = false
+        }
+        // Invalidate local credentials before any network wait, including an offline logout.
         KeychainStore.clear()
         KeychainStore.clearBiometrics()
+        let old = token
+        if !old.isEmpty { await PushSettings.shared.disableForLogout() }
+
         UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
         token = ""

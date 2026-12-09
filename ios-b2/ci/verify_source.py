@@ -6,7 +6,11 @@ import runpy
 runpy.run_path(str(root / 'ci/verify_clips_playback.py'), run_name='__main__')
 runpy.run_path(str(root / 'ci/verify_admin_navigation.py'), run_name='__main__')
 swift = '\n'.join(p.read_text() for p in (root / 'Sources').rglob('*.swift'))
-for label, pattern in [('tab items', r'\.tabItem'), ('KeychainStore', r'kSecClassGenericPassword'), ('APNs registration', r'/api/auth/push-register'), ('deletion status', r'/api/auth/deletion-status'), ('request deletion', r'request-deletion'), ('cancel deletion', r'cancel-deletion'), ('domain whitelist', r'\["like-art.com", "www.like-art.com"\]'), ('UA', r'LikeArtApp/1.0'), ('native table', r'UITableView'), ('cookie store', r'httpCookieStore'), ('bridge', r'LikeAppNative')]:
+bridge_source = (root / 'Sources/Bridge/JSBridge.swift').read_text()
+bridge_js = (root / 'Resources/session-bridge.js').read_text()
+assert 'forResource: "session-bridge"' in bridge_source and 'window.LikeAppNative' in bridge_js
+assert "likeArtSession.postMessage(snapshot())" in bridge_js
+for label, pattern in [('tab items', r'\.tabItem'), ('KeychainStore', r'kSecClassGenericPassword'), ('APNs registration', r'/api/auth/push-register'), ('deletion status', r'/api/auth/deletion-status'), ('request deletion', r'request-deletion'), ('cancel deletion', r'cancel-deletion'), ('domain whitelist', r'\["like-art.com", "www.like-art.com"\]'), ('UA', r'LikeArtApp/1.0'), ('native table', r'UITableView'), ('cookie store', r'httpCookieStore')]:
     count = len(re.findall(pattern, swift))
     assert count > 0, label
     print(f'PASS {label}: {count}')
