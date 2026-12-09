@@ -1,0 +1,81 @@
+name: Resume signed buyer session TestFlight build
+on:
+  push:
+    branches: [testflight-session-20261210]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: testflight-202612092006
+  cancel-in-progress: false
+env:
+  BUILD_NUMBER: '202612092006'
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      state: ${{ steps.lookup.outputs.state }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: ios-b2/ci
+      - run: python3 -m venv /tmp/asc-check && /tmp/asc-check/bin/pip -q install 'PyJWT[crypto]==2.10.1' 'requests==2.32.5'
+      - id: lookup
+        name: Check exact build with Apple
+        env:
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID || 'RA48U82CSV' }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID || '8ad4234e-2fc0-4943-8cde-e8bff3541efb' }}
+          AUTHKEY_BASE64: ${{ secrets.AUTHKEY_BASE64 }}
+        run: /tmp/asc-check/bin/python ios-b2/ci/session_flight_state.py
+  receipt:
+    needs: check
+    runs-on: ubuntu-latest
+    name: Apple result - ${{ needs.check.outputs.state }}
+    steps:
+      - env:
+          STATE: ${{ needs.check.outputs.state }}
+        run: |
+          printf 'Build %s, Apple result %s\n' "$BUILD_NUMBER" "$STATE" >> "$GITHUB_STEP_SUMMARY"
+          case "$STATE" in VALID|PROCESSING|ABSENT) exit 0 ;; *) exit 1 ;; esac
+  submit:
+    needs: check
+    if: needs.check.outputs.state == 'ABSENT' || needs.check.outputs.state == 'PROCESSING'
+    runs-on: macos-26
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: ios-b2/ci
+      - if: needs.check.outputs.state == 'ABSENT'
+        uses: actions/download-artifact@v4
+        with:
+          name: LikeArt-B2-202612092006
+          run-id: 48393765202
+          github-token: ${{ github.token }}
+          path: build-b2/export
+      - if: needs.check.outputs.state == 'ABSENT'
+        name: Match SHA-256 with the original signed IPA
+        run: |
+          echo 'ae840f1917524702522a98ea083e1f226b3401803ddb3194d1d55d6c04350a80  build-b2/export/LikeArt.ipa' | shasum -a 256 -c -
+      - run: python3 -m venv build-venv && build-venv/bin/pip -q install 'PyJWT[crypto]==2.10.1' 'requests==2.32.5'
+      - name: Upload if absent and wait for Apple's VALID status
+        env:
+          STATE: ${{ needs.check.outputs.state }}
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          AUTHKEY_BASE64: ${{ secrets.AUTHKEY_BASE64 }}
+        run: |
+          if [[ "$STATE" = PROCESSING ]]; then
+            build-venv/bin/python ios-b2/ci/asc.py --query-only
+          else
+            build-venv/bin/python ios-b2/ci/asc.py
+          fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-status-202612092006
+          path: build-b2/evidence/asc-upload-status.txt
+          if-no-files-found: ignore
