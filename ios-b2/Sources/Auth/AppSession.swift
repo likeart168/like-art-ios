@@ -53,7 +53,9 @@ final class AppSession: ObservableObject {
 
     func open(_ url: URL) {
         guard Self.allowed(url) else { return }
-        let targetKey = url.path.hasPrefix("/v6") ? "world" : "shop"
+        let isWorld = (url.path == "/v6" || url.path.hasPrefix("/v6/"))
+            && url.path != "/v6/arrivals" && !url.path.hasPrefix("/v6/arrivals/")
+        let targetKey = isWorld ? "world" : "shop"
         let targetTab = tabIndex(for: targetKey)
         destinationKey = targetKey
         destination = TabNavigationRequest(url: url)

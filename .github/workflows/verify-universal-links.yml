@@ -1,0 +1,75 @@
+name: Verify iOS universal link release
+on:
+  push:
+    branches: [release/ios-universal-links-20261212]
+permissions:
+  contents: read
+jobs:
+  account:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      apple: ${{ steps.apple.outputs.state }}
+      profile: ${{ steps.profile.outputs.state }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m venv /tmp/apple-check && /tmp/apple-check/bin/pip -q install 'PyJWT[crypto]==2.10.1' 'requests==2.32.5'
+      - id: profile
+        name: Check the distribution profile used by this repository
+        env:
+          PROVISIONING_PROFILE: ${{ secrets.PROVISIONING_PROFILE }}
+        run: |
+          python3 - <<'PY'
+          import os, base64, plistlib, subprocess, sys
+          from pathlib import Path
+          sys.path.insert(0, 'ios-b2/ci')
+          from universal_links import signing_domains
+          value = os.environ.get('PROVISIONING_PROFILE')
+          content = base64.b64decode(value, validate=True) if value else Path('likeart_appstore.mobileprovision').read_bytes()
+          profile = plistlib.loads(subprocess.run(['openssl', 'cms', '-verify', '-noverify', '-inform', 'DER'],input=content,capture_output=True,check=True).stdout)
+          entitlements = profile['Entitlements']
+          assert entitlements['application-identifier'] == '2JZCL349AG.com.likeart.app'
+          try:
+              signing_domains(entitlements.get('com.apple.developer.associated-domains'))
+              state = 'READY'
+          except ValueError:
+              state = 'MISSING_ASSOCIATED_DOMAINS'
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+              print('state=' + state, file=out)
+          PY
+      - id: apple
+        name: Check App Store Connect access for this app
+        env:
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID || 'RA48U82CSV' }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID || '8ad4234e-2fc0-4943-8cde-e8bff3541efb' }}
+          AUTHKEY_BASE64: ${{ secrets.AUTHKEY_BASE64 }}
+          BUILD_NUMBER: '202612092006'
+        run: /tmp/apple-check/bin/python ios-b2/ci/session_flight_state.py
+  receipt:
+    needs: account
+    name: Apple ${{ needs.account.outputs.apple }} / Profile ${{ needs.account.outputs.profile }}
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          APPLE: ${{ needs.account.outputs.apple }}
+          PROFILE: ${{ needs.account.outputs.profile }}
+        run: |
+          case "$APPLE" in VALID|PROCESSING|ABSENT) ;; *) exit 1 ;; esac
+          test "$PROFILE" = READY
+  compile:
+    name: Compile the iPhone app with the link routing change
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash ios-b2/ci/select_xcode.sh
+      - run: command -v xcodegen >/dev/null || brew install xcodegen
+      - run: |
+          mkdir -p build-b2/evidence
+          python3 ios-b2/ci/fetch_world_pack.py
+          xcodegen generate --spec ios-b2/project.yml
+          xcodebuild -quiet -project ios-b2/LikeArt.xcodeproj -scheme LikeArt -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build-b2/check build CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=202612120526
