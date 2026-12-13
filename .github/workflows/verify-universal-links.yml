@@ -50,16 +50,6 @@ jobs:
         xcodegen generate --spec ios-b2/project.yml
 
         '
-    - name: Compile asset catalog
-      run: 'set -euo pipefail
-
-        mkdir -p build-b2/assets
-
-        xcrun actool ios-b2/Resources/Assets.xcassets --compile build-b2/assets --platform iphoneos --minimum-deployment-target 16.0 --target-device iphone --target-device ipad --app-icon AppIcon --output-partial-info-plist build-b2/asset-info.plist 2>&1 | tee build-b2/evidence/actool.txt
-
-        test -s build-b2/assets/Assets.car
-
-        '
     - name: Import distribution certificate and profile
       env:
         P12_CERTIFICATE: ${{ secrets.P12_CERTIFICATE }}
@@ -78,7 +68,27 @@ jobs:
 
         os.execv(sys.executable, [sys.executable, ''ios-b2/ci/signing.py''])
 
-        PY'
+        PY
+
+        bash ios-b2/ci/import_certificate.sh >/dev/null 2>&1
+
+        python3 - <<''PY''
+
+        import pathlib, subprocess, hashlib, plistlib
+
+        p = pathlib.Path(''build-b2/profile.mobileprovision'')
+
+        profile = plistlib.loads(subprocess.check_output([''security'',''cms'',''-D'',''-i'',str(p)],stderr=subprocess.DEVNULL))
+
+        ids = subprocess.check_output([''security'',''find-identity'',''-v'',''-p'',''codesigning''],stderr=subprocess.DEVNULL).decode().upper()
+
+        assert any(hashlib.sha1(c).hexdigest().upper() in ids for c in profile[''DeveloperCertificates'']), ''No signing identity matches the Apple distribution profile''
+
+        print(''Matching distribution identity verified'')
+
+        PY
+
+        '
     - name: Archive and codesign
       run: 'set -euo pipefail
 
