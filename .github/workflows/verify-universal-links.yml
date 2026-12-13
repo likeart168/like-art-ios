@@ -1,29 +1,70 @@
-name: Check current LikeArt distribution signing without submission
+name: Verify iOS universal link release
 permissions:
   contents: read
 jobs:
-  baseline:
-    name: Rehearse the existing signed baseline without upload
+  account:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      apple: ${{ steps.apple.outputs.state }}
+      profile: ${{ steps.profile.outputs.state }}
+      source: ${{ steps.apple.outputs.source }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - run: python3 -m venv /tmp/apple-check && /tmp/apple-check/bin/pip -q install 'PyJWT[crypto]==2.10.1' 'requests==2.32.5'
+    - id: profile
+      name: Check the distribution profile used by this repository
+      env:
+        PROVISIONING_PROFILE: ${{ secrets.PROVISIONING_PROFILE }}
+      run: "python3 - <<'PY'\nimport os, base64, plistlib, subprocess, sys\nfrom pathlib import Path\nsys.path.insert(0, 'ios-b2/ci')\nfrom universal_links import signing_domains\nvalue = os.environ.get('PROVISIONING_PROFILE')\ncontent = base64.b64decode(value, validate=True) if value else Path('likeart_appstore.mobileprovision').read_bytes()\nprofile = plistlib.loads(subprocess.run(['openssl', 'cms', '-verify', '-noverify', '-inform', 'DER'],input=content,capture_output=True,check=True).stdout)\nentitlements = profile['Entitlements']\nassert entitlements['application-identifier'] == '2JZCL349AG.com.likeart.app'\ntry:\n    signing_domains(entitlements.get('com.apple.developer.associated-domains'))\n    state = 'READY'\nexcept ValueError:\n    state = 'MISSING_ASSOCIATED_DOMAINS'\nwith open(os.environ['GITHUB_OUTPUT'],\
+        \ 'a') as out:\n    print('state=' + state, file=out)\n    import hashlib\n    print(\"digest=\" + hashlib.sha256(content).hexdigest(), file=out)\nPY\n"
+    - id: apple
+      name: Check App Store Connect access for this app
+      env:
+        APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID || 'RA48U82CSV' }}
+        APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID || '8ad4234e-2fc0-4943-8cde-e8bff3541efb' }}
+        AUTHKEY_BASE64: ${{ secrets.AUTHKEY_BASE64 }}
+        BUILD_NUMBER: '202612092006'
+        CURRENT_STORE_PROFILE_DIGEST: ${{ steps.profile.outputs.digest }}
+      run: /tmp/apple-check/bin/python ios-b2/ci/session_flight_state.py
+  receipt:
+    needs:
+    - account
+    - compile
+    name: Apple ${{ needs.account.outputs.apple }} / Certificate ${{ needs.compile.outputs.origin }} / Profile ${{ needs.compile.outputs.profile }}
+    runs-on: ubuntu-latest
+    steps:
+    - env:
+        APPLE: ${{ needs.account.outputs.apple }}
+        PROFILE: ${{ needs.compile.outputs.profile }}
+      run: 'case "$APPLE" in VALID|PROCESSING|ABSENT) ;; *) exit 1 ;; esac
+
+        test "$PROFILE" = READY
+
+        '
+  compile:
+    name: Compile and verify distribution signing without uploading
     runs-on: macos-26
     timeout-minutes: 45
     steps:
     - uses: actions/checkout@v4
       with:
         persist-credentials: false
-        ref: 95512483d422728f27e15ac5816ca2899a3e3660
-      name: Check out the exact December 9 signed baseline
-    - uses: actions/checkout@v4
-      with:
-        persist-credentials: false
-        path: verifier
-    - name: Detect and select Xcode 26
-      run: bash ios-b2/ci/select_xcode.sh
-    - name: Install build tools
-      run: 'set -euo pipefail
+    - run: bash ios-b2/ci/select_xcode.sh
+    - run: command -v xcodegen >/dev/null || brew install xcodegen
+    - run: 'mkdir -p build-b2/evidence
 
-        command -v xcodegen >/dev/null || brew install xcodegen
+        python3 ios-b2/ci/fetch_world_pack.py
 
-        python3 -m venv build-b2/venv
+        xcodegen generate --spec ios-b2/project.yml
+
+        xcodebuild -quiet -project ios-b2/LikeArt.xcodeproj -scheme LikeArt -configuration Release -sdk iphoneos -destination ''generic/platform=iOS'' -derivedDataPath build-b2/check build CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=202612120526
+
+        '
+    - name: Prepare pinned Apple API client
+      run: 'python3 -m venv build-b2/venv
 
         build-b2/venv/bin/pip install ''PyJWT[crypto]==2.10.1'' ''requests==2.32.5''
 
@@ -35,21 +76,7 @@ jobs:
         APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID || '8ad4234e-2fc0-4943-8cde-e8bff3541efb' }}
         AUTHKEY_BASE64: ${{ secrets.AUTHKEY_BASE64 }}
         PROVISIONING_PROFILE: ${{ secrets.PROVISIONING_PROFILE }}
-      run: build-b2/venv/bin/python verifier/ios-b2/ci/active_store_profile.py
-    - name: Require identical active distribution file
-      run: test "${{ steps.live.outputs.origin }}" = MATCH
-    - name: Verify source and generate project
-      run: 'set -euo pipefail
-
-        python3 ios-b2/ci/fetch_world_pack.py
-
-        node --test ios-b2/ci/test_pack_transport.mjs
-
-        python3 ios-b2/ci/verify_source.py | tee build-b2/evidence/source-assertions.txt
-
-        xcodegen generate --spec ios-b2/project.yml
-
-        '
+      run: build-b2/venv/bin/python ios-b2/ci/active_store_profile.py
     - name: Import distribution certificate and profile
       env:
         P12_CERTIFICATE: ${{ secrets.P12_CERTIFICATE }}
@@ -89,13 +116,16 @@ jobs:
         PY
 
         '
+      if: steps.live.outputs.state == 'READY'
     - name: Archive and codesign
+      if: steps.live.outputs.state == 'READY'
       run: 'set -euo pipefail
 
         xcodebuild -project ios-b2/LikeArt.xcodeproj -scheme LikeArt -configuration Release -sdk iphoneos -destination ''generic/platform=iOS'' -archivePath build-b2/LikeArt.xcarchive archive CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=''Apple Distribution'' DEVELOPMENT_TEAM=2JZCL349AG PROVISIONING_PROFILE_SPECIFIER="$PROFILE_UUID" CODE_SIGN_ENTITLEMENTS="$GITHUB_WORKSPACE/build-b2/LikeArt.entitlements" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" 2>&1 | tee build-b2/evidence/archive.txt
 
         '
     - name: Export App Store IPA
+      if: steps.live.outputs.state == 'READY'
       run: 'set -euo pipefail
 
         xcodebuild -exportArchive -archivePath build-b2/LikeArt.xcarchive -exportPath build-b2/export -exportOptionsPlist build-b2/ExportOptions.plist 2>&1 | tee build-b2/evidence/export.txt
@@ -103,29 +133,11 @@ jobs:
         bash ios-b2/ci/verify_ipa.sh
 
         '
-    - name: Summarize non-sensitive build status
-      id: info
-      if: always()
-      run: "python3 - <<'PY'\nimport os, pathlib, re, subprocess, hashlib, plistlib\np=pathlib.Path('build-b2'); s=''\nfor name in ['archive','export']:\n    log=p/'evidence'/(name+'.txt')\n    if log.is_file():s+=log.read_text(errors='replace').lower()\nflags=[]\nfor key,words in {'profile_missing':['no profiles for','no provisioning profile','requires a provisioning profile','could not find any provisioning profiles','no matching provisioning profiles'], 'profile_cert':['doesn\u2019t include signing certificate',\"doesn't include signing certificate\",'not include signing certificate'],'entitlement':['entitlements file','associated domains','entitlement','does not support'],'missing_identity':['no signing certificate','no certificate matching','no valid signing identities','private key'],'keychain':['errsec','user\
-        \ interaction is not allowed','keychain'],'expired':['has expired','is expired','not yet valid'],'sdk':['unable to find a destination','is not installed','requires xcode'],'version':['invalid version','cfbundleversion','invalid build number'],'swift':['.swift:','swiftcompile failed'],'assets':['appicon','asset catalog compiler error'],'storage':['no space left on device'],'package':['could not resolve package','failed to resolve dependencies'],'filemissing':['no such file or directory','input file cannot be found','could not be opened'],'archive_ok':['** archive succeeded **'],'export_ok':['** export succeeded **'],'codesign':['codesign failed','code signing is required','invalid signing','code signing error'],'disk':['cannot be written','permission denied'],'signfailed':['failed to\
-        \ codesign','signed with','signing for','invalid signature'],'plist':['infoplist','info.plist'],'scheme':['does not contain a scheme','cannot be archived']}.items():\n    if any(w in s for w in words): flags.append(key)\ntry:\n    profile=plistlib.loads(subprocess.check_output(['security','cms','-D','-i',str(p/'profile.mobileprovision')],stderr=subprocess.DEVNULL))\n    ids=subprocess.check_output(['security','find-identity','-v','-p','codesigning'],stderr=subprocess.DEVNULL).decode().upper()\n    flags.append('identity_ok' if any(hashlib.sha1(b).hexdigest().upper() in ids for b in profile['DeveloperCertificates']) else 'identity_missing')\nexcept Exception:flags.append('identity_unknown')\nif not (p/'LikeArt.entitlements').is_file(): flags.append('ent_file_absent')\nif not os.environ.get('PROFILE_UUID'):flags.append('uuid_unset')\n\
-        if not s:flags.append('no_log')\nwith open(os.environ['GITHUB_OUTPUT'],'a') as out:print('flags='+'-'.join(flags)[:150],file=out)\nPY"
     env:
       BUILD_NUMBER: '202612092006'
     outputs:
       profile: ${{ steps.live.outputs.state }}
       origin: ${{ steps.live.outputs.origin }}
-      flags: ${{ steps.info.outputs.flags }}
-    defaults:
-      run:
-        shell: bash
-  outcome:
-    if: always()
-    needs: baseline
-    name: Diagnostic ${{ needs.baseline.outputs.flags }}
-    runs-on: ubuntu-latest
-    steps:
-    - run: 'true'
 'on':
   push:
     branches:

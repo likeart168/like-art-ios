@@ -79,16 +79,57 @@ jobs:
       - name: Publish captured screenshot preview
         if: ${{ success() && hashFiles('build-b2/evidence/store-screenshots/manifest.json') != '' }}
         run: bash ios-b2/ci/publish_evidence.sh
-      - name: Import distribution certificate and profile
+      - name: Validate the active Apple profile against the known distribution certificate
+        id: live
+        env:
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID || 'RA48U82CSV' }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID || '8ad4234e-2fc0-4943-8cde-e8bff3541efb' }}
+          AUTHKEY_BASE64: ${{ secrets.AUTHKEY_BASE64 }}
+          PROVISIONING_PROFILE: ${{ secrets.PROVISIONING_PROFILE }}
+        run: build-b2/venv/bin/python ios-b2/ci/active_store_profile.py
         if: ${{ !contains(github.event.head_commit.message, '[world-probe]') }}
+      - name: Import distribution certificate and profile
         env:
           P12_CERTIFICATE: ${{ secrets.P12_CERTIFICATE }}
           P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
-          PROVISIONING_PROFILE: ${{ secrets.PROVISIONING_PROFILE }}
-        run: |
+        run: 'test "${{ steps.live.outputs.state }}" = READY
+      
           set -euo pipefail
-          python3 ios-b2/ci/signing.py
-          bash ios-b2/ci/import_certificate.sh
+      
+          python3 - <<''PY''
+      
+          import base64, pathlib, os, sys
+      
+          profile = pathlib.Path(os.environ[''RUNNER_TEMP''])/''likeart-verified.mobileprovision''
+      
+          os.environ[''PROVISIONING_PROFILE''] = base64.b64encode(profile.read_bytes()).decode(''ascii'')
+      
+          profile.unlink()
+      
+          os.execv(sys.executable, [sys.executable, ''ios-b2/ci/signing.py''])
+      
+          PY
+      
+          bash ios-b2/ci/import_certificate.sh >/dev/null 2>&1
+      
+          python3 - <<''PY''
+      
+          import pathlib, subprocess, hashlib, plistlib
+      
+          p = pathlib.Path(''build-b2/profile.mobileprovision'')
+      
+          profile = plistlib.loads(subprocess.check_output([''security'',''cms'',''-D'',''-i'',str(p)],stderr=subprocess.DEVNULL))
+      
+          ids = subprocess.check_output([''security'',''find-identity'',''-v'',''-p'',''codesigning''],stderr=subprocess.DEVNULL).decode().upper()
+      
+          assert any(hashlib.sha1(c).hexdigest().upper() in ids for c in profile[''DeveloperCertificates'']), ''No signing identity matches the Apple distribution profile''
+      
+          print(''Matching distribution identity verified'')
+      
+          PY
+      
+          '
+        if: ${{ !contains(github.event.head_commit.message, '[world-probe]') }}
       - name: Archive and codesign
         if: ${{ !contains(github.event.head_commit.message, '[world-probe]') }}
         run: |
