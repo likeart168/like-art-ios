@@ -11,6 +11,7 @@ jobs:
     outputs:
       apple: ${{ steps.apple.outputs.state }}
       profile: ${{ steps.profile.outputs.state }}
+      source: ${{ steps.apple.outputs.source }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,6 +39,8 @@ jobs:
               state = 'MISSING_ASSOCIATED_DOMAINS'
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
               print('state=' + state, file=out)
+              import hashlib
+              print("digest=" + hashlib.sha256(content).hexdigest(), file=out)
           PY
       - id: apple
         name: Check App Store Connect access for this app
@@ -46,10 +49,11 @@ jobs:
           APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID || '8ad4234e-2fc0-4943-8cde-e8bff3541efb' }}
           AUTHKEY_BASE64: ${{ secrets.AUTHKEY_BASE64 }}
           BUILD_NUMBER: '202612092006'
+          CURRENT_STORE_PROFILE_DIGEST: ${{ steps.profile.outputs.digest }}
         run: /tmp/apple-check/bin/python ios-b2/ci/session_flight_state.py
   receipt:
     needs: account
-    name: Apple ${{ needs.account.outputs.apple }} / Profile ${{ needs.account.outputs.profile }}
+    name: Apple ${{ needs.account.outputs.apple }} / Profile ${{ needs.account.outputs.profile }} / Read ${{ needs.account.outputs.source }}
     runs-on: ubuntu-latest
     steps:
       - env:
