@@ -33,5 +33,6 @@ test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$app/Info.plist")" =
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleDisplayName' "$app/Info.plist")" = 'Like Art'
 codesign --verify --deep --strict --verbose=2 "$app" 2>&1 | tee build-b2/evidence/codesign-verify.txt
 codesign -d --entitlements :- "$app" > build-b2/evidence/signed-entitlements.plist 2> build-b2/evidence/codesign-details.txt
+python3 ios-b2/ci/universal_links.py build-b2/evidence/signed-entitlements.plist
 shasum -a 256 "$ipa" | tee build-b2/evidence/ipa-sha256.txt
 file "$app/LikeArt" | tee build-b2/evidence/executable.txt
