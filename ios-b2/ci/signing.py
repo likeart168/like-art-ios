@@ -26,6 +26,9 @@ entitlements = {}
 for key in ['aps-environment', 'com.apple.developer.associated-domains']:
     if key in profile['Entitlements']:
         entitlements[key] = profile['Entitlements'][key]
+from universal_links import signing_domains
+capability = 'com.apple.developer.associated-domains'
+entitlements[capability] = signing_domains(profile['Entitlements'].get(capability))
 (root / 'LikeArt.entitlements').write_bytes(plistlib.dumps(entitlements))
 export = dict(method='app-store-connect', teamID='2JZCL349AG', signingStyle='manual', provisioningProfiles={'com.likeart.app': uuid}, signingCertificate='Apple Distribution', manageAppVersionAndBuildNumber=False, stripSwiftSymbols=True, uploadSymbols=True)
 (root / 'ExportOptions.plist').write_bytes(plistlib.dumps(export))

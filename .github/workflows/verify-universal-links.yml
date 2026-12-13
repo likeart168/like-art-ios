@@ -1,0 +1,107 @@
+name: LikeArt • Signing-only verification
+'on':
+  push:
+    branches:
+    - release/ios-signing-only-20261214
+permissions:
+  contents: read
+jobs:
+  compile:
+    name: Compile and verify distribution signing without uploading
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - run: bash ios-b2/ci/select_xcode.sh
+    - run: command -v xcodegen >/dev/null || brew install xcodegen
+    - run: 'mkdir -p build-b2/evidence
+
+        python3 ios-b2/ci/fetch_world_pack.py
+
+        xcodegen generate --spec ios-b2/project.yml
+
+        xcodebuild -quiet -project ios-b2/LikeArt.xcodeproj -scheme LikeArt -configuration Release -sdk iphoneos -destination ''generic/platform=iOS'' -derivedDataPath build-b2/check build CODE_SIGNING_ALLOWED=NO CURRENT_PROJECT_VERSION=202612120526
+
+        '
+    - name: Prepare pinned Apple API client
+      run: 'python3 -m venv build-b2/venv
+
+        build-b2/venv/bin/pip install ''PyJWT[crypto]==2.10.1'' ''requests==2.32.5''
+
+        '
+    - name: Validate the active Apple profile against the known distribution certificate
+      id: live
+      env:
+        APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID || 'RA48U82CSV' }}
+        APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID || '8ad4234e-2fc0-4943-8cde-e8bff3541efb' }}
+        AUTHKEY_BASE64: ${{ secrets.AUTHKEY_BASE64 }}
+        PROVISIONING_PROFILE: ${{ secrets.PROVISIONING_PROFILE }}
+      run: build-b2/venv/bin/python ios-b2/ci/active_store_profile.py
+    - name: Import distribution certificate and profile
+      env:
+        P12_CERTIFICATE: ${{ secrets.P12_CERTIFICATE }}
+        P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+      run: 'set -euo pipefail
+
+        python3 - <<''PY''
+
+        import base64, pathlib, os, sys
+
+        profile = pathlib.Path(os.environ[''RUNNER_TEMP''])/''likeart-verified.mobileprovision''
+
+        os.environ[''PROVISIONING_PROFILE''] = base64.b64encode(profile.read_bytes()).decode(''ascii'')
+
+        profile.unlink()
+
+        os.execv(sys.executable, [sys.executable, ''ios-b2/ci/signing.py''])
+
+        PY
+
+        bash ios-b2/ci/import_certificate.sh >/dev/null 2>&1
+
+        python3 - <<''PY''
+
+        import pathlib, subprocess, hashlib, plistlib
+
+        p = pathlib.Path(''build-b2/profile.mobileprovision'')
+
+        profile = plistlib.loads(subprocess.check_output([''security'',''cms'',''-D'',''-i'',str(p)],stderr=subprocess.DEVNULL))
+
+        ids = subprocess.check_output([''security'',''find-identity'',''-v'',''-p'',''codesigning''],stderr=subprocess.DEVNULL).decode().upper()
+
+        assert any(hashlib.sha1(c).hexdigest().upper() in ids for c in profile[''DeveloperCertificates'']), ''No signing identity matches the Apple distribution profile''
+
+        print(''Matching distribution identity verified'')
+
+        PY
+
+        '
+      if: steps.live.outputs.state == 'READY'
+    - name: Archive and codesign
+      if: steps.live.outputs.state == 'READY'
+      run: 'set -euo pipefail
+
+        xcodebuild -project ios-b2/LikeArt.xcodeproj -scheme LikeArt -configuration Release -sdk iphoneos -destination ''generic/platform=iOS'' -archivePath build-b2/LikeArt.xcarchive archive CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=''Apple Distribution'' DEVELOPMENT_TEAM=2JZCL349AG PROVISIONING_PROFILE_SPECIFIER="$PROFILE_UUID" CODE_SIGN_ENTITLEMENTS="$GITHUB_WORKSPACE/build-b2/LikeArt.entitlements" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" 2>&1 | tee build-b2/evidence/archive.txt
+
+        '
+    - name: Export App Store IPA
+      if: steps.live.outputs.state == 'READY'
+      run: 'set -euo pipefail
+
+        xcodebuild -exportArchive -archivePath build-b2/LikeArt.xcarchive -exportPath build-b2/export -exportOptionsPlist build-b2/ExportOptions.plist 2>&1 | tee build-b2/evidence/export.txt
+
+        bash ios-b2/ci/verify_ipa.sh
+
+        '
+    - name: Require signed and exported archive
+      env:
+        PROFILE_STATE: ${{ steps.live.outputs.state }}
+        PROFILE_ORIGIN: ${{ steps.live.outputs.origin }}
+      run: test "$PROFILE_STATE" = READY && test -s build-b2/evidence/signed-entitlements.plist && echo "Verified $PROFILE_ORIGIN profile and signed IPA"
+    env:
+      BUILD_NUMBER: '202612092006'
+    outputs:
+      profile: ${{ steps.live.outputs.state }}
+      origin: ${{ steps.live.outputs.origin }}
